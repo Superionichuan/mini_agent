@@ -84,12 +84,91 @@ class Agent:
         else:
             self._skills_prompt = format_skills_prompt(self._skills)
 
+    def _runtime_info(self) -> str:
+        """Current active LLM backend/model, read dynamically from self.llm (real backends only)."""
+        llm = getattr(self, "llm", None)
+        if llm is None or type(llm).__name__ == "OfflineLLM":
+            return ""
+        if not type(llm).__module__.startswith("mini_agent.llm."):
+            return ""
+        provider = getattr(llm, "provider", None) or type(llm).__name__.replace("LLM", "").lower()
+        if provider == "openaicompat":
+            provider = "openai_compat"
+        model = getattr(llm, "model", None) or "?"
+        if provider == "ollama" or getattr(llm, "host", None):
+            addr = getattr(llm, "host", None) or getattr(llm, "base_url", None) or "http://localhost:11434"
+            where = f"local Ollama at {addr}"
+        elif getattr(llm, "base_url", None):
+            where = f"cloud/remote API at {llm.base_url}"
+        else:
+            where = provider
+        return f"### Runtime\n- Active LLM: {provider} · {model} ({where})"
+
+    def _recent_work_info(self) -> str:
+        """Compact cross-restart, cross-directory working memory, read dynamically (real backends only)."""
+        llm = getattr(self, "llm", None)
+        if llm is None or type(llm).__name__ == "OfflineLLM":
+            return ""
+        if not type(llm).__module__.startswith("mini_agent.llm."):
+            return ""
+        from ...paths import home as _mini_home
+        candidates = [
+            Path(self.config.workspace) / ".mini_agent" / "recent_work.md",
+            _mini_home() / "recent_work.md",
+        ]
+        seen_paths: set[Path] = set()
+        chunks: list[str] = []
+        for path in candidates:
+            try:
+                rp = path.resolve()
+            except OSError:
+                rp = path
+            if rp in seen_paths:
+                continue
+            seen_paths.add(rp)
+            try:
+                if not path.is_file():
+                    continue
+                text = path.read_text(encoding="utf-8", errors="replace").strip()
+                if text and text not in chunks:
+                    chunks.append(text)
+            except OSError:
+                continue
+        if not chunks:
+            return ""
+        merged = "\n".join(chunks)
+        if len(merged) > 2400:
+            merged = merged[-2400:]
+        return f"### Recent work across sessions (~/.mini_agent/recent_work.md)\n{merged}"
+
+    def _learned_rules_info(self) -> str:
+        """Load distilled RSI guardrails learned from past direct/indirect errors."""
+        if not self.memory:
+            return ""
+        from .rsi import load_learned_rules
+        rules = load_learned_rules(self.memory.long_term_file.parent)
+        if not rules:
+            return ""
+        return f"### Learned Guardrails (RSI — learned from past errors; OBEY strictly)\n{rules}"
+
     def _get_memory_prompt(self) -> str:
         """Assemble memory content"""
         if not self.memory:
             return "(none)"
 
         parts = []
+
+        runtime = self._runtime_info()
+        if runtime:
+            parts.append(runtime)
+
+        learned = self._learned_rules_info()
+        if learned:
+            parts.append(learned)
+
+        recent = self._recent_work_info()
+        if recent:
+            parts.append(recent)
 
         # long-term memory
         long_term = self.memory.get_long_term()
@@ -132,6 +211,8 @@ class Agent:
             _workspace.current.reset(token)
 
     def _run(self, goal, context, verbose, on_event, conversation, state=None) -> str:
+        if state is not None and self.memory is not None and getattr(state, "rsi_memory_dir", None) is None:
+            state.rsi_memory_dir = self.memory.long_term_file.parent
         return run_agent(
             llm=self.llm,
             tools=self.tools,

@@ -82,7 +82,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--approve", choices=POLICIES, default="ask",
                    help="risky tool calls (bash, run_python, write_file): ask before each "
                         "(default), run without asking (auto), or never run them (deny)")
-    p.add_argument("-y", "--yes", action="store_true", help="same as --approve auto")
+    p.add_argument("-y", "--yes", "--bypass", action="store_true",
+                   help="bypass mode: run all tools without asking (same as --approve auto)")
     p.add_argument("--workspace", metavar="DIR",
                    help="the directory the agent works in (default: the current directory)")
     p.add_argument("--no-confine", dest="confine", action="store_false",

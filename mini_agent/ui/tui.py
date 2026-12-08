@@ -552,6 +552,8 @@ class MiniAgentApp(App):
             mark_message(self.agent, self.session_log, event["seq"])
         def on_event(type: str, /, **d):
             self.session_log.append(type, **d)               # persist
+            if type == "turn/end" and d.get("reason") == "done" and str(d.get("answer") or "").strip():
+                self.session_log.append("assistant/message", content=str(d["answer"]))
             self.call_from_thread(self._on_event, type, d)   # render on UI thread
         try:
             self.agent.run(goal, on_event=on_event, conversation=conversation, **options)

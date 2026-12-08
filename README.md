@@ -287,7 +287,9 @@ installs it too (it needs git).
 
 - `~/.mini_agent/config.env`: your settings from `mini_agent setup`, including the key
   (readable only by you on macOS and Linux);
-- `~/.mini_agent/memory/`: notes the agent saves with `remember`, and a short daily log;
+- `~/.mini_agent/memory/`: notes the agent saves with `remember`, a short daily log, and
+  distilled error guardrails (`learned_rules.md`, managed with `/rsi`);
+- `~/.mini_agent/recent_work.md`: compact cross-restart working memory of recent completed turns;
 - `~/.mini_agent/skills/`: skills you add;
 - `~/.mini_agent/sessions/`: one log per task or interactive session, with every message,
   step, tool result and answer; `mini_agent -c` reads them. While a session runs, a

@@ -85,9 +85,14 @@ class Approval:
             return lambda action, args: action not in risky
 
         def approve(action: str, args: dict) -> bool:
-            if action not in risky or action in self.always:
+            if self.policy == "auto" or action not in risky or action in self.always:
                 return True
+            if self.policy == "deny":
+                return False
             answer = self.ask(action, args)
+            if answer == "bypass":
+                self.policy = "auto"
+                return True
             if answer == "always":
                 self.always.add(action)
                 return True

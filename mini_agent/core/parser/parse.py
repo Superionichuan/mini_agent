@@ -5,6 +5,8 @@ from typing import Optional, Tuple
 
 _INVOKE = re.compile(r'invoke\s+name="([^"]+)"')
 _PARAM = re.compile(r'parameter\s+name="([^"]+)"[^>]*>(.*?)</', re.S)
+_DSML_WRAP = re.compile(r"<[｜|]+DSML[｜|]+[^>]*>.*", re.S | re.I)
+_XML_CALL_WRAP = re.compile(r"<(?:antml:)?(?:function_calls|tool_call)\b.*", re.S | re.I)
 _ACTION_START = re.compile(r'\{\s*"(?:thought|action)"\s*:')   # how a reply object begins
 _CODE_ARG = re.compile(r'"(?:cmd|code)"\s*:')
 LONG_REPLY = 800          # characters: a reply this long with a cmd or code argument carries code
@@ -42,7 +44,9 @@ def _from_markup(response: str):
             except json.JSONDecodeError:
                 pass
         args[name] = value
-    return response[:m.start()].strip(), m.group(1), args
+    thought = _DSML_WRAP.sub("", response[:m.start()])
+    thought = _XML_CALL_WRAP.sub("", thought).strip()
+    return thought, m.group(1), args
 
 
 def parse_response(response: str) -> Tuple[str, Optional[str], dict]:

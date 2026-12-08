@@ -348,9 +348,13 @@ class Lifecycle:
             kept[j] = {**kept[j], key: smaller}
             after = measure(chosen, kept)
         new = chosen + kept
-        if new == original:                    # nothing to slim: no compaction, the handoff as it was
+        had_open_handoff = bool(previous and "Status: open" in previous)
+        if new == original or (had_open_handoff and after >= before and before <= self.hard):
+            # nothing slimmed (or re-compacting with an existing open handoff would inflate the prompt)
             state.steps[:] = original
             self._restore_handoff(previous)
+            if had_open_handoff and after >= before and before <= self.hard:
+                self._floor = before
             memory = self.memory()
             return memory, self.count(prompt_of(memory))
         state.steps[:] = new

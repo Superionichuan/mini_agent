@@ -28,11 +28,25 @@ def think(
     """
     template = load_prompt(prompt_name)
     prompt = build_prompt(goal, tool_desc, history, skills=skills, memory=memory, template=template)
+    reasoning_parts = []
     if on_chunk is not None and hasattr(llm, "call_stream"):
-        response = llm.call_stream(prompt, on_chunk)
+        def _capture_chunk(text, kind="content"):
+            if kind == "reasoning" and text:
+                reasoning_parts.append(text)
+            try:
+                on_chunk(text, kind=kind)
+            except TypeError:
+                on_chunk(text)
+        response = llm.call_stream(prompt, _capture_chunk)
     else:
         response = llm(prompt)
     if isinstance(response, LLMError):        # the call failed: no reply to parse
         return str(response), None, {"error": str(response), "llm_error": True,
                                      "stop": response.reason}
-    return parse_response(response)
+    thought, action, args = parse_response(response)
+    if action and not thought and reasoning_parts:
+        fallback = " ".join("".join(reasoning_parts).split())
+        if len(fallback) > 600:
+            fallback = fallback[:597] + "..."
+        thought = fallback
+    return thought, action, args
