@@ -9,6 +9,8 @@ Event protocol (same taxonomy as mini_agent.session):
     turn/start   {goal, name}
     step/start   {step}
     step/think   {step, thought, action, args, tokens_in, tokens_out}
+                 (and markup: true when the action was read from the model's own tool-call
+                 markup; the screen then shows a note instead of the markup)
     tool/call    {step, call_id, name, args}
     tool/result  {step, call_id, content, is_error}
     todo/write   {todos}                       (after a successful todo_write)
@@ -366,7 +368,7 @@ def run_agent(
                     masked_fmt["properties"] = masked_props
                     step_llm.response_format = masked_fmt
             try:
-                thought, action, args = think(
+                reply = think(
                     step_llm, goal, tool_desc, history,
                     skills=skills_prompt,
                     memory=step_memory,
@@ -376,6 +378,7 @@ def run_agent(
             finally:
                 if saved_step_fmt is not None:
                     step_llm.response_format = saved_step_fmt
+            thought, action, args = reply
 
             prompt_tokens = getattr(llm, 'total_prompt_tokens', 0)
             completion_tokens = getattr(llm, 'total_completion_tokens', 0)
@@ -386,7 +389,8 @@ def run_agent(
             emit("step/think", step=step, name=name, thought=thought,
                  action=action, args=args,
                  tokens_in=prompt_tokens, tokens_out=completion_tokens,
-                 last_prompt_tokens=last_prompt_tokens, tps=tps)
+                 last_prompt_tokens=last_prompt_tokens, tps=tps,
+                 **({"markup": True} if getattr(reply, "markup", False) else {}))
 
             # 2. Done?
             if is_done(action):

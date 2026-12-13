@@ -1,6 +1,7 @@
 """The think step"""
 from ..prompt import build_prompt, load_prompt
 from ..parser import parse_response
+from ..parser.parse import Parsed
 from ...llm.base import LLMError
 
 
@@ -43,10 +44,14 @@ def think(
     if isinstance(response, LLMError):        # the call failed: no reply to parse
         return str(response), None, {"error": str(response), "llm_error": True,
                                      "stop": response.reason}
-    thought, action, args = parse_response(response)
+    parsed = parse_response(response)
+    thought, action, args = parsed
     if action and not thought and reasoning_parts:
         fallback = " ".join("".join(reasoning_parts).split())
         if len(fallback) > 600:
             fallback = fallback[:597] + "..."
-        thought = fallback
-    return thought, action, args
+        # keep the parser's result type, so a step read from tool-call markup stays marked
+        markup = getattr(parsed, "markup", False)
+        parsed = Parsed((fallback, action, args))
+        parsed.markup = markup
+    return parsed

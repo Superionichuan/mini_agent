@@ -1,4 +1,5 @@
 """What the plain terminal mode and the full-screen interface share (no textual needed)."""
+import json
 import os
 import re
 from pathlib import Path
@@ -302,3 +303,95 @@ def new_session_path(directory: Optional[Path] = None) -> Path:
             return path
         except FileExistsError:
             n += 1
+
+
+# --- what the screen shows of a tool call and a thought (the session log keeps both whole) ---
+
+ARG_TEXT_MAX = 80      # a longer string argument is shown by its first line and its size
+MORE = "\u2026"          # the mark for text left out
+
+# A reply in tool-call markup: the parser reads the action from the first `invoke name="..."`
+# and the thought is the text before it, e.g. "<|DSML|function_calls>\n<|DSML|" with fullwidth
+# bars (U+FF5C, sometimes doubled), or "<function_calls><" without bars. Whether a reply was
+# markup is the parser's to say (step/think has markup: true); these only find where the
+# markup's opening tags begin in such a thought.
+_TAG = "<(?:[\uff5c|]{1,2}[A-Za-z_]+[\uff5c|]{1,2})?"
+_CALLS = re.compile(_TAG + "function_calls>")         # the opening tag of the calls
+_CUT = re.compile(_TAG + "\\s*$")                    # where the parser cut before `invoke`
+_BARRED = re.compile("<[\uff5c|]{1,2}[A-Za-z_]+[\uff5c|]{1,2}")   # a tag with bars
+_BREAKS = "\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"   # every line break str.splitlines() knows
+
+
+def _size(text: str) -> str:
+    lines = len(text.splitlines())
+    return (f"{lines} line{'' if lines == 1 else 's'}, "
+            f"{len(text)} character{'' if len(text) == 1 else 's'}")
+
+
+def _json_text(value) -> str:
+    """A value that is not a string, as JSON on one line (json.dumps writes U+0085, U+2028 and
+    U+2029 as they are, and each of them breaks a line on the screen)."""
+    text = json.dumps(value, ensure_ascii=False, default=str)
+    for c in "\x85\u2028\u2029":
+        text = text.replace(c, "\\u%04x" % ord(c))
+    return text
+
+
+def _value_text(value: str, key=None) -> str:
+    """One string argument as one line: the content of write_file by its size; a short
+    one-line value as it is; a long path cut in the middle, so that the file name stays; any
+    other long or multi-line value by its first line and its size."""
+    if key == "content":
+        return f"{key}: {_size(value)}"
+    lines = value.splitlines()
+    line = lines[0] if lines else ""             # without the line break at its end
+    if len(lines) <= 1 and len(line) <= ARG_TEXT_MAX:
+        shown = line
+    elif len(lines) <= 1 and key == "path":
+        half = (ARG_TEXT_MAX - 1) // 2
+        shown = line[:half] + MORE + line[-half:]
+    else:
+        first = next((line for line in lines if line.strip()), "")[:ARG_TEXT_MAX]
+        shown = f"{first} {MORE} ({_size(value)})"
+    return shown if key is None else f"{key}={shown}"
+
+
+def call_args_text(args) -> str:
+    """A tool call's arguments as one short line for the screen: name=value pairs (see
+    _value_text for strings); other values are cut at ARG_TEXT_MAX characters. Arguments that
+    are not an object are shown the same way as one value. The approval preview and the
+    session log keep them whole."""
+    if isinstance(args, str):
+        text = _value_text(args)
+    elif not isinstance(args, dict):
+        text = _json_text(args)
+        text = text if len(text) <= ARG_TEXT_MAX else text[:ARG_TEXT_MAX] + " " + MORE
+    else:
+        parts = []
+        for key, value in args.items():
+            if isinstance(value, str):
+                parts.append(_value_text(value, key))
+            else:
+                value_text = _json_text(value)
+                if len(value_text) > ARG_TEXT_MAX:
+                    value_text = value_text[:ARG_TEXT_MAX] + " " + MORE
+                parts.append(f"{key}={value_text}")
+        text = ", ".join(parts)
+    return "".join(" " if c in _BREAKS else c for c in text)    # one line, whatever came in
+
+
+def thought_text(thought, markup: bool = False) -> str:
+    """The thought as the screen shows it. With markup=True (the parser read the action from
+    the model's own tool-call markup instead of the JSON the prompt asks for; the step/think
+    event then has markup: true), the thought is only the markup's opening tags, after any
+    text that came before them: the tags are replaced by a note in brackets, on one line. Any
+    other thought is shown as it is. The session log keeps the reply as it was."""
+    thought = "" if thought is None else str(thought)
+    if not markup:
+        return thought
+    found = [m.start() for m in (_CALLS.search(thought), _CUT.search(thought),
+                                 _BARRED.search(thought)) if m]
+    start = min(found) if found else len(thought)
+    before = " ".join(line.strip() for line in thought[:start].splitlines() if line.strip())
+    note = "[the reply was in the model's own tool-call markup; the action was read from it]"
+    return f"{before} {note}" if before else note
