@@ -14,11 +14,12 @@ path removed; the tool catalog and the memory section are not stored. For a
 direct question it stores the normalized question text.
 
 A recording can keep the agent.md it was made with next to it (<name>.agent.md;
-the built-in one has the agent.md of 2.0.0). When a prompt made from the agent.md
-this version ships has no exact match, it is looked up again as that agent.md
-would have made it, so the built-in prompts changing does not make every step a
-near match. An agent.md the user edited is not put back: offline mode reports
-that its change has no effect, as it does for skills and approvals.
+the built-in one has the agent.md of 2.0.0). RecordingLLM writes it when it starts
+a new recording with the agent.md its version ships. When a prompt made from the
+agent.md this version ships has no exact match, it is looked up again as that
+agent.md would have made it, so the built-in prompts changing does not make every
+step a near match. An agent.md the user edited is not put back: offline mode
+reports that its change has no effect, as it does for skills and approvals.
 """
 import hashlib
 import json
@@ -231,7 +232,14 @@ class OfflineLLM(BaseLLM):
 
 
 class RecordingLLM(BaseLLM):
-    """Wraps a live backend and appends each exchange to a recording file."""
+    """Wraps a live backend and appends each exchange to a recording file.
+
+    A new recording also keeps the agent.md its prompts are made from next to it
+    (<name>.agent.md) when that is the agent.md this version ships, so that a later version
+    whose built-in agent.md differs still replays it exactly. Records already in the file were
+    made with an agent.md this run cannot know: appending leaves that file as it is. An agent.md
+    the user edited is not kept, so a replay with another one reports the change.
+    """
 
     def __init__(self, inner: BaseLLM, path: str | Path):
         self.inner = inner
@@ -240,6 +248,20 @@ class RecordingLLM(BaseLLM):
         self.context_limit = getattr(inner, "context_limit", 128_000)
         self.total_prompt_tokens = 0
         self.total_completion_tokens = 0
+        self._started = False             # set at the first exchange this run records
+
+    def _keep_agent_md(self):
+        """Before the first exchange of a new recording: the agent.md it is made with, beside it"""
+        try:
+            if self.path.exists() and self.path.stat().st_size > 0:
+                return                    # appending: the agent.md of those records is not known
+            from ..core.prompt.load import load_prompt
+            text = load_prompt("agent")
+            if hashlib.sha256(text.encode("utf-8")).hexdigest() != SHIPPED_AGENT_MD_SHA256:
+                return                    # the user's own: a replay with another one says so
+            self.path.with_name(self.path.stem + ".agent.md").write_text(text, encoding="utf-8")
+        except OSError:
+            pass                          # without it the recording replays as before
 
     def _exchange(self, prompt: str, send) -> str:
         p0 = self.inner.total_prompt_tokens
@@ -255,6 +277,9 @@ class RecordingLLM(BaseLLM):
         rec.update(response=response.replace(str(Path.home()), "~"),
                    prompt_tokens=dp, completion_tokens=dc, model=self.model)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        if not self._started:
+            self._started = True
+            self._keep_agent_md()
         with open(self.path, "a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
         return response

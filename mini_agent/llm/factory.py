@@ -153,7 +153,8 @@ def create_llm(config: Optional[dict] = None) -> BaseLLM:
     """Create an LLM instance from config.
 
     LLM_BACKEND=offline replays recorded responses (no key, no network).
-    LLM_RECORD=<file> records every exchange of a live backend to that file.
+    LLM_RECORD=<file> records every exchange of a live backend to that file (a new
+    recording also keeps the built-in agent.md it is made with beside it, as <name>.agent.md).
     """
     if config is None:
         config = load_config()
