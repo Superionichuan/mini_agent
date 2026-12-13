@@ -296,6 +296,26 @@ installs it too (it needs git).
 - offline: `mini_agent --backend offline "Compute 3**7."` replays a recorded run: no key,
   no network, and only the recorded tutorial tasks.
 
+### Your own language
+
+A few checks read what you and the model write: a message that is only a greeting, a request
+to review or to redo something, an answer that asks you for details instead of doing the work,
+placeholders and sketch notes on slides, an answer that found nothing. mini_agent knows the
+English words for them. To add the words of your language, write them in
+`~/.mini_agent/words.json`; they are added to the English ones:
+
+    {
+      "greeting": ["hola", "buenas"],
+      "review_request": ["revisa", "mejora"],
+      "build_request": ["rehaz", "haz una nueva"]
+    }
+
+The names are `greeting`, `question_in_file`, `build_request`, `asks_for_details`,
+`review_request`, `evidence`, `placeholder`, `sketch_note` and `not_found`; what each one
+recognizes is described in `mini_agent/words.py`. Each entry is a regular expression (Python
+syntax): a plain word or phrase works as it is, and case is ignored. If the file cannot be
+used, mini_agent says why in one line and goes on with the English words.
+
 ### What mini_agent writes
 
 - `~/.mini_agent/config.env`: your settings from `mini_agent setup`, including the key

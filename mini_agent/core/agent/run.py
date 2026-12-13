@@ -152,7 +152,7 @@ def run_agent(
         error_class_counts: dict[str, int] = {}  # tracks direct/indirect failures by error class (not just exact args)
         temp_mask_next: set[str] = set()  # one-step schema mask from Parallel Action Critic
         ran_build_tool = False       # True once a real creation/modification tool succeeds
-        build_punt_bounced = False   # Bounce at most once if model punts with '请提供...' on an explicit build/replace goal
+        build_punt_bounced = False   # Bounce at most once if model punts by asking for details on an explicit build/replace goal
         critique_used = False        # Quality Gate: bounce at most once per turn if review answer is too generic
         critique_rewrite_next = False  # Phase Tool Gating: on the Quality Gate rewrite step, lock action to ['done']
         analysis_phase = False       # Phase Tool Gating: once target material is collected, hide meta noise tools
@@ -170,14 +170,10 @@ def run_agent(
         )
         _ws_m = _re.search(r"^Workspace:\s*(.+)$", str(tool_desc or ""), _re.M)
         _ws_str = _ws_m.group(1).strip() if _ws_m else ""
-        _REVIEW_GOAL_RE = _re.compile(
-            r"检查|建议|审查|分析|对比|评价|修改|优化|诊断|复核|review|audit|suggest|feedback|critique",
-            _re.I,
-        )
-        _EVIDENCE_RE = _re.compile(
-            r"Slide\s*\d+|第\s*\d+\s*页|B[1-9]\b|占位|邮箱|示意|跳号|\.pptx|\.pdf|\.py|\.md|line\s*\d+|/Users/|/home/",
-            _re.I,
-        )
+        # English words built in, the user's own from words.json added (mini_agent/words.py)
+        from ... import words as _words
+        _REVIEW_GOAL_RE = _words.compiled("review_request")
+        _EVIDENCE_RE = _words.compiled("evidence")
 
         def _apply_rsi(finding, cur_step: int) -> int:
             """Pin distilled guardrail into Blackboard, persist to learned_rules.md, and return class hit count."""

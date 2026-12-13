@@ -23,6 +23,7 @@ from ..core.agent.run import failed_call
 from ..core.state import State
 from ..core.policy import Approval, NeedsApproval, summarize_call
 from ..terminal import stdin_is_terminal
+from .. import words
 from ..session import SessionLog
 from . import pets, theme
 from .common import (call_args_text, thought_text, EXIT_BUSY, PLAN_GUIDANCE, SESS_DIR, compact_notice, exit_status, folder_of,
@@ -284,7 +285,9 @@ _GUI_OPEN_CMD_RE = re.compile(
 _CD_DIR_RE = re.compile(r"(?:^|[;&|]\s*)cd\s+([^\s;&|'\"`]+)")
 _READ_QUERY_CMD_RE = re.compile(r"\b(?:grep|egrep|fgrep|rg|find|ls|cat|head|tail|sed|awk|diff|wc|python3?)\b")
 _PATH_TOKEN_RE = re.compile(r"(?:/Users/[^\s'\",;:)\]]+|/home/[^\s'\",;:)\]]+|~/[^\s'\",;:)\]]+)")
-_TRIVIAL_GREET_RE = re.compile(r"^(?:hi|hello|hey|yo|你好|您好|哈喽|在吗)[!！?？.\s]*$", re.I)
+def _trivial_greeting(text: str) -> bool:
+    """A message that is only a greeting (words: mini_agent/words.py, 'greeting')"""
+    return bool(words.compiled("greeting", r"^{words}[!?.\s]*$").match(text))
 
 
 def _augment_repl_path() -> None:
@@ -377,8 +380,9 @@ def _inspect_pptx_tool(path: str, slide: int = 0, max_chars: int = 5000) -> str:
             slide_titles = []
             backup_nums = set()
             notes_count = 0
-            ph_re = re.compile(r"【[^】]{1,40}(?:请|填写|待补|TODO|TBD)[^】]{0,20}】|\b(?:TODO|TBD|FIXME|XXX)\b", re.I)
-            b_re = re.compile(r"(?:备用\s*|Backup\s*)?B(\d+)\b")
+            ph_re = words.compiled("placeholder")
+            sketch_re = words.compiled("sketch_note")
+            b_re = re.compile(r"B(\d+)\b")      # only the number counts
             for num, sname in slides:
                 slines = _extract_xml_text(zf.read(sname))
                 joined = " ".join(slines)
@@ -386,7 +390,7 @@ def _inspect_pptx_tool(path: str, slide: int = 0, max_chars: int = 5000) -> str:
                 slide_titles.append(f"S{num:02d}:{tline[:22]}")
                 for m in ph_re.finditer(joined):
                     placeholders.append(f"Slide {num:02d}: {m.group(0)}")
-                if any(ln.strip().lower() in ("示意", "示意图", "草图", "placeholder", "draft") for ln in slines):
+                if any(sketch_re.fullmatch(ln.strip()) for ln in slines):
                     schematic_slides.append(f"Slide {num:02d}")
                 clen = len(joined)
                 if clen >= 320:
@@ -575,12 +579,12 @@ def _record_recent_work(workspace: str | Path, goal: str, actions: list[str], an
     ans_s = " ".join(str(answer or "").split())
     if not goal_s:
         return
-    if not actions and _TRIVIAL_GREET_RE.match(goal_s):
+    if not actions and _trivial_greeting(goal_s):
         return
     # Never record failed/aborted/empty-search turns into working memory (prevents self-poisoning loops)
     if reason != "done":
         return
-    if re.search(r"Stopped repetitive loop|Paused after repeated|未能找到|未找到.*文件|no .* found", ans_s, re.I):
+    if words.compiled("not_found").search(ans_s):
         return
     real_actions = [a for a in actions if not a.startswith(("todo_write(", "remember("))]
     found_paths = []

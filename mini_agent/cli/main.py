@@ -221,6 +221,8 @@ def main(argv=None):
     if problem:
         print(problem, file=sys.stderr)
         return 2
+    from ..words import load as load_words
+    load_words()                     # a words.json that cannot be used: one line now
     try:
         options = agent_options(args)
     except ValueError as e:                      # a budget that is not a positive number

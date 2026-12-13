@@ -56,7 +56,7 @@ def _make_slide_xml(lines: list[str]) -> str:
 
 
 def test_dsml_and_xml_wrapper_stripped_from_thought():
-    raw = 'Reasoning text <｜DSML｜function_calls><invoke name="bash"><parameter name="cmd">ls</parameter></invoke></｜DSML｜function_calls>'
+    raw = 'Reasoning text <\uff5cDSML\uff5cfunction_calls><invoke name="bash"><parameter name="cmd">ls</parameter></invoke></\uff5cDSML\uff5cfunction_calls>'
     thought, action, args = parse_response(raw)
     assert action == "bash"
     assert args == {"cmd": "ls"}

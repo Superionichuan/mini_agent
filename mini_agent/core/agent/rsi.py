@@ -21,29 +21,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from ... import words
+
 MAX_LEARNED_RULES = 8
 MAX_LEARNED_CHARS = 900
 
-_USER_PROMPT_IN_FILE_RE = re.compile(
-    r"(?:please\s+provide|could\s+you\s+provide|need\s+more\s+details|target\s+audience|"
-    r"purpose\s+and\s+content\s+of|请提供|需要了解更多|目标受众|具体部分或幻灯片|需要涵盖的关键点)",
-    re.I,
-)
 _SCRATCH_INFO_PATH_RE = re.compile(
     r"(?:^/tmp/|info\.txt$|questions?\.txt$|prompt\.txt$|details\.txt$|clarif)",
     re.I,
 )
-_BUILD_GOAL_RE = re.compile(
-    r"(?:直接换|做新的|重做|重写|重新设计|改一下|生成.*ppt|制作.*ppt|新建.*ppt|"
-    r"\b(?:create|make|build|replace|redesign|generate|rewrite)\b.*(?:ppt|pptx|slide|deck|script|file))",
-    re.I,
-)
-_PUNT_ANSWER_RE = re.compile(
-    r"(?:请提供.*(?:目的|受众|关键点|详细|信息)|需要.*提供.*(?:信息|详情)|您已经有关于.*详细信息|"
-    r"please\s+provide\s+(?:more\s+)?details|to\s+proceed[, ]+.*provide|need\s+more\s+information\s+about)",
-    re.I,
-)
-
 # Canonical pure-English RSI guardrails (kept short so 8K local contexts never bloat)
 RSI_RULES: dict[str, str] = {
     "write_question_to_file": (
@@ -106,7 +92,7 @@ def analyze_pre_action(
         if (
             content_s
             and len(content_s) < 600
-            and _USER_PROMPT_IN_FILE_RE.search(content_s)
+            and words.compiled("question_in_file").search(content_s)
             and (_SCRATCH_INFO_PATH_RE.search(path_s) or not path_s.endswith((".py", ".js", ".md", ".json", ".pptx", ".html", ".sh")))
         ):
             rule = RSI_RULES["write_question_to_file"]
@@ -201,15 +187,16 @@ def is_premature_build_punt(
     ran_build_tool: bool,
 ) -> bool:
     """Detect when user explicitly asked to replace/build/redo an existing target in context
-    (e.g. '就是那个ppt 你觉得哪里不好 直接换' / '做新的'), yet weak local model punts with '请提供...'
-    without running any creation tool."""
+    (e.g. 'that deck: tell me what is weak and just replace it' / 'make a new one'), yet a weak
+    local model punts by asking for details without running any creation tool."""
     if ran_build_tool or not has_context:
         return False
     g = str(goal or "").strip()
     a = str(answer or "").strip()
     if not g or not a:
         return False
-    return bool(_BUILD_GOAL_RE.search(g) and _PUNT_ANSWER_RE.search(a))
+    return bool(words.compiled("build_request").search(g)
+                and words.compiled("asks_for_details").search(a))
 
 
 def learned_rules_path(memory_dir: Optional[Path] = None) -> Path:
