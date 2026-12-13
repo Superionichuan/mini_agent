@@ -12,17 +12,28 @@ step number, and the most similar history is used. For an agent step the file
 stores a hash of the prompt, the goal, and the step history with the workspace
 path removed; the tool catalog and the memory section are not stored. For a
 direct question it stores the normalized question text.
+
+A recording can keep the agent.md it was made with next to it (<name>.agent.md;
+the built-in one has the agent.md of 2.0.0). When a prompt made from the agent.md
+this version ships has no exact match, it is looked up again as that agent.md
+would have made it, so the built-in prompts changing does not make every step a
+near match. An agent.md the user edited is not put back: offline mode reports
+that its change has no effect, as it does for skills and approvals.
 """
 import hashlib
 import json
 import re
 import sys
 from difflib import SequenceMatcher
+from string import Formatter
 from pathlib import Path
 
 from .base import BaseLLM, LLMError
 
 DEFAULT_RECORDING = Path(__file__).parent / "recordings" / "tutorial.jsonl"
+# sha256 of prompts/agent.md as this version ships it (tests/test_offline_as_recorded.py checks it);
+# an agent.md with another hash is the user's own
+SHIPPED_AGENT_MD_SHA256 = "eef4d22fef4ccf2751ead8eb1be2d19045d1ce4a8a54be7255558dd1076e5c7a"
 NO_RECORDING = ("[offline mode] No recorded response matches this prompt. Offline "
                 "mode replays the tutorial's recorded examples only; select a "
                 "provider and API key in the setup cell to run new prompts.")
@@ -31,6 +42,50 @@ NO_RECORDING = ("[offline mode] No recorded response matches this prompt. Offlin
 NEAR_MATCH = ("[offline mode] This prompt was not recorded; replaying the closest recorded "
               "step of the same task (similarity {score:.2f}). A changed prompt, skill or "
               "approval policy has no effect offline: choose a live model to see what it does.")
+
+
+def _pieces(template: str):
+    """The fixed text of a template around its fields, and the fields, as format() fills them"""
+    texts, fields, text = [], [], ""
+    for literal, field, spec, conversion in Formatter().parse(template):
+        text += literal
+        if field is not None:
+            texts.append(text)
+            fields.append((field, spec, conversion))
+            text = ""
+    texts.append(text)
+    return texts, fields
+
+
+def as_recorded(prompt: str, now: str, then: str):
+    """The prompt made from template `now`, as template `then` would have made it; None when
+    the prompt was not made from `now` or the two templates have different fields."""
+    texts_now, fields_now = _pieces(now)
+    texts_then, fields_then = _pieces(then)
+    if fields_now != fields_then or not prompt.startswith(texts_now[0]):
+        return None
+    last = len(texts_now) - 1
+    out, pos = [], 0
+    for k, (a, b) in enumerate(zip(texts_now, texts_then)):
+        if k == 0:
+            i = 0
+        elif k == last:
+            i = len(prompt) - len(a)
+            if i < pos or not prompt.endswith(a):
+                return None
+        elif not a:                   # two fields side by side: nothing to find or put back
+            if b:
+                return None
+            continue
+        else:
+            i = prompt.find(a, pos)
+            if i < 0:
+                return None
+        out.append(prompt[pos:i])
+        out.append(b)
+        pos = i + len(a)
+    out.append(prompt[pos:])
+    return "".join(out)
 
 
 class NoRecording(LLMError):
@@ -96,6 +151,8 @@ class OfflineLLM(BaseLLM):
         self.path = Path(path) if path else DEFAULT_RECORDING
         self.records = [json.loads(line) for line in self.path.read_text(encoding="utf-8").splitlines()
                         if line.strip()] if self.path.exists() else []
+        side = self.path.with_name(self.path.stem + ".agent.md")   # the agent.md of the recording
+        self.recorded_agent_md = side.read_text(encoding="utf-8") if side.exists() else None
         source = self.records[0].get("model", "") if self.records else ""
         self.model = f"offline (recorded from {source})" if source else "offline"
         self.context_limit = 128_000
@@ -109,11 +166,32 @@ class OfflineLLM(BaseLLM):
         OfflineLLM._cursor[k] = i + 1
         return candidates[min(i, len(candidates) - 1)]
 
+    def _as_recorded(self, prompt: str):
+        """The prompt as the recording's agent.md would have made it, if it was made from the
+        agent.md this version ships (not from one the user edited); else None"""
+        if not self.recorded_agent_md:
+            return None
+        from ..core.prompt.load import load_prompt
+        try:
+            now = load_prompt("agent")
+        except OSError:
+            return None
+        if now == self.recorded_agent_md or \
+                hashlib.sha256(now.encode("utf-8")).hexdigest() != SHIPPED_AGENT_MD_SHA256:
+            return None
+        return as_recorded(prompt, now, self.recorded_agent_md)
+
     def _match(self, prompt: str):
         q = describe(prompt)
         same = [r for r in self.records if r["key"] == q["key"]]
         if same:
             return self._next(q["key"], same)
+        then = self._as_recorded(prompt)
+        if then is not None:
+            key = describe(then)["key"]
+            same = [r for r in self.records if r["key"] == key]
+            if same:
+                return self._next(key, same)
         if not q["goal"]:                 # a direct question must match exactly
             return None
         pool = [r for r in self.records if r["goal"] == q["goal"] and r["steps"] == q["steps"]]
