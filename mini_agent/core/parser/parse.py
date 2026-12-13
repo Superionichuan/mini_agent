@@ -5,7 +5,7 @@ from typing import Optional, Tuple
 
 _INVOKE = re.compile(r'invoke\s+name="([^"]+)"')
 _PARAM = re.compile(r'parameter\s+name="([^"]+)"[^>]*>(.*?)</', re.S)
-_DSML_WRAP = re.compile(r"<[｜|]+DSML[｜|]+[^>]*>.*", re.S | re.I)
+_DSML_WRAP = re.compile(r"<[\uff5c|]+DSML[\uff5c|]+[^>]*>.*", re.S | re.I)
 _XML_CALL_WRAP = re.compile(r"<(?:antml:)?(?:function_calls|tool_call)\b.*", re.S | re.I)
 _ACTION_START = re.compile(r'\{\s*"(?:thought|action)"\s*:')   # how a reply object begins
 _CODE_ARG = re.compile(r'"(?:cmd|code)"\s*:')

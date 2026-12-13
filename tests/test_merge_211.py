@@ -5,7 +5,7 @@ parser's result, so a step read from tool-call markup is still marked as such on
 """
 from mini_agent.core.agent.think import think
 
-BAR = "｜"     # the fullwidth bar of DeepSeek's tool-call markup
+BAR = "\uff5c"     # the fullwidth bar of DeepSeek's tool-call markup
 
 MARKUP = (f"<{BAR}DSML{BAR}function_calls>\n<{BAR}DSML{BAR}invoke name=\"calc\">"
           f"<{BAR}DSML{BAR}parameter name=\"expr\">3**7</{BAR}DSML{BAR}parameter>"
